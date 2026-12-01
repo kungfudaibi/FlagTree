@@ -343,7 +343,12 @@ def make_gcuir(mod, metadata, options):
                 gcu_passes.gcu400.add_tle_dslregion_inline(pm)
     gcu_passes.mlir.add_print_op_generic(pm)
 
-    return pm.run(patched_mod)
+    source = pm.run(patched_mod)
+    if (options.arch == "gcu300" and options.paired_sparse_prefill
+            and metadata["name"] == "_c200_paired_prefill_direct"):
+        from .gcu_paired_direct import lower_paired_direct
+        source, _ = lower_paired_direct(source)
+    return source
 
 
 def make_llir(mod, metadata, options):
@@ -592,6 +597,7 @@ def min_dot_size(target: GPUTarget):
 
 @dataclass()
 class GCUOptions:
+    paired_sparse_prefill: bool = False
     num_warps: int = 4
     warp_size: int = 1
     num_ctas: int = 1
@@ -713,7 +719,14 @@ class GCUOptions:
         #hash_dict = dict(self.__dict__)
         #hash_dict["extern_libs"] = tuple((k, file_hash(v)) for k, v in sorted(hash_dict["extern_libs"]))
         version_key = _version_key()
-        key = version_key + '_' + '_'.join([f'{name}-{val}' for name, val in self.__dict__.items()])
+        if self.paired_sparse_prefill:
+            for component in ('gcu_paired_direct.py', 'gcu_max_state.py', 'gcu_logits_max.py', 'gcu_packed_k_prefetch.py', 'gcu_row_broadcast.py'):
+                version_key += file_hash(os.path.join(os.path.dirname(__file__), component))
+        items = self.__dict__.items()
+        if not self.paired_sparse_prefill:
+            # Preserve existing cache entries for callers using the default lowering.
+            items = ((name, value) for name, value in items if name != "paired_sparse_prefill")
+        key = version_key + '_' + '_'.join(f'{name}-{value}' for name, value in items)
         return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
