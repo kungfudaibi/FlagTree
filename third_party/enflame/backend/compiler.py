@@ -722,7 +722,11 @@ class GCUOptions:
         if self.paired_sparse_prefill:
             for component in ('gcu_paired_direct.py', 'gcu_max_state.py', 'gcu_logits_max.py', 'gcu_packed_k_prefetch.py', 'gcu_row_broadcast.py'):
                 version_key += file_hash(os.path.join(os.path.dirname(__file__), component))
-        key = version_key + '_' + '_'.join([f'{name}-{val}' for name, val in self.__dict__.items()])
+        items = self.__dict__.items()
+        if not self.paired_sparse_prefill:
+            # Preserve existing cache entries for callers using the default lowering.
+            items = ((name, value) for name, value in items if name != "paired_sparse_prefill")
+        key = version_key + '_' + '_'.join(f'{name}-{value}' for name, value in items)
         return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
